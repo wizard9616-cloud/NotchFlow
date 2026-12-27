@@ -1,99 +1,165 @@
 package com.notchflow.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 
-class MainActivity : ComponentActivity() {
-
-    private val smsPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        Toast.makeText(
-            this,
-            if (granted) "SMS OTP permission enabled" else "SMS permission not granted",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
+class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val layout = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 48, 40, 32)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(36), dp(24), dp(24))
         }
 
         val title = TextView(this).apply {
             text = "NotchFlow"
-            textSize = 28f
+            textSize = 30f
+            gravity = Gravity.CENTER
         }
+
         val subtitle = TextView(this).apply {
             text = "Dynamic notification bar"
             textSize = 16f
-            setPadding(0, 12, 0, 28)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(24))
         }
 
-        layout.addView(title)
-        layout.addView(subtitle)
+        root.addView(title, matchWrap())
+        root.addView(subtitle, matchWrap())
 
-        layout.addView(makeButton("Enable notification access") {
+        root.addView(makeButton("Enable notification access") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
 
-        layout.addView(makeButton("Allow display over other apps") {
+        root.addView(makeButton("Allow display over other apps") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                !Settings.canDrawOverlays(this)) {
-                val intent = Intent(
+                !Settings.canDrawOverlays(this@MainActivity)
+            ) {
+                val permissionIntent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
                 )
-                startActivity(intent)
+                startActivity(permissionIntent)
             } else {
-                Toast.makeText(this, "Overlay permission already allowed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this@MainActivity,
+                    "Overlay permission already allowed",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         })
 
-        layout.addView(makeButton("Enable SMS OTP detection") {
+        root.addView(makeButton("Enable SMS OTP detection") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                smsPermission.launch(Manifest.permission.RECEIVE_SMS)
+                if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "SMS permission already allowed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    requestPermissions(
+                        arrayOf(Manifest.permission.RECEIVE_SMS),
+                        REQUEST_SMS_PERMISSION
+                    )
+                }
             }
         })
 
-        layout.addView(makeButton("Start Dynamic Notch") {
+        root.addView(makeButton("Start Dynamic Notch") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                !Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Allow overlay permission first", Toast.LENGTH_LONG).show()
-                return@makeButton
-            }
-            val intent = Intent(this, NotchOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
+                !Settings.canDrawOverlays(this@MainActivity)
+            ) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Allow overlay permission first",
+                    Toast.LENGTH_LONG
+                ).show()
             } else {
-                startService(intent)
+                val serviceIntent = Intent(
+                    this@MainActivity,
+                    NotchOverlayService::class.java
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
             }
         })
 
-        layout.addView(makeButton("Stop Dynamic Notch") {
-            stopService(Intent(this, NotchOverlayService::class.java))
+        root.addView(makeButton("Stop Dynamic Notch") {
+            stopService(
+                Intent(this@MainActivity, NotchOverlayService::class.java)
+            )
         })
 
-        setContentView(layout)
+        setContentView(root)
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button {
         return Button(this).apply {
             text = label
+            isAllCaps = false
             setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            }
         }
+    }
+
+    private fun matchWrap(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        if (requestCode == REQUEST_SMS_PERMISSION) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+
+            Toast.makeText(
+                this,
+                if (granted) "SMS OTP permission enabled"
+                else "SMS permission not granted",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    companion object {
+        private const val REQUEST_SMS_PERMISSION = 1001
     }
 }
